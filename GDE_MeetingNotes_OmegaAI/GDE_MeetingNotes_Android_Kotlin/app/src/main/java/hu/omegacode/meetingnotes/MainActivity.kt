@@ -46,6 +46,12 @@ class MainActivity : Activity() {
     private var apiAddress = "http://10.0.2.2:5200"
     private var email = ""
     private var selectedAudio: Uri? = null
+    private var sharedUri: Uri? = null
+    private var sharedMime = ""
+    private var sharedAudio: SharedAudio? = null
+    private var sharedGeneration = 0
+    private var uploadingShared = false
+    private var sharedPreview = false
     private var selectedSample: Uri? = null
     private var pickerMode = "meeting"
     private var pickerLabel: TextView? = null
@@ -61,6 +67,37 @@ class MainActivity : Activity() {
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(surface) }
         setContentView(root)
         showLogin()
+        val restored = savedInstanceState?.getString("sharedUri")
+        if (restored != null) inspectShared(Uri.parse(restored), savedInstanceState?.getString("sharedMime") ?: "audio/*")
+        else if (savedInstanceState == null) receiveShare(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receiveShare(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // Never repeat an upload after recreation, even if its response was lost.
+        if (!uploadingShared) {
+            outState.putString("sharedUri", sharedUri?.toString())
+            outState.putString("sharedMime", sharedMime)
+        }
+    }
+
+    @Deprecated("Legacy Activity back callback")
+    override fun onBackPressed() {
+        if (uploadingShared) {
+            toast("A feltöltés folyamatban van.")
+            return
+        }
+        if (sharedUri != null || sharedPreview) {
+            cancelShared()
+            return
+        }
+        super.onBackPressed()
     }
 
     override fun onDestroy() { executor.shutdownNow(); super.onDestroy() }
@@ -150,6 +187,7 @@ class MainActivity : Activity() {
         executor.execute {
             val result = runCatching { task() }
             runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
                 spinner.visibility = View.GONE
                 result.onSuccess(onSuccess).onFailure { error ->
                     if (onFailure != null) { onFailure(error); return@onFailure }
@@ -188,6 +226,10 @@ class MainActivity : Activity() {
             if (!saveServer(url.text.toString())) return@action
             io({ client.get("/health/live") }) { r -> alert("Kapcsolat", "API elérhető (HTTP ${r.status}).") }
         }
+        if (sharedUri != null) {
+            addLabel(form, "Megosztott hangfájl várakozik. Bejelentkezés után ellenőrizheted és jóváhagyhatod.", 13f)
+            action(form, "Megosztás megszakítása") { cancelShared() }
+        }
         val mail = field(form, "E-mail-cím")
         val pass = field(form, "Jelszó", password = true)
         action(form, "Belépés") {
@@ -203,7 +245,7 @@ class MainActivity : Activity() {
                 email = result.optString("email", address)
                 client.clearCsrf() // Új bejelentkezéshez új antiforgery-token szükséges.
                 toast("Sikeres bejelentkezés")
-                showMeetings()
+                if (sharedAudio != null) showSharedPreview() else showMeetings()
             }
         }
         addLabel(content, "Új felhasználót a Windowsos 09_UJ_FELHASZNALO.bat segítségével hozhatsz létre. Az OmegaAI X-Api-Key kulcsát tilos a telefonra másolni.", 13f, false, muted)
@@ -342,6 +384,107 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun clearShared() {
+        sharedGeneration++
+        sharedUri = null
+        sharedMime = ""
+        sharedAudio = null
+        sharedPreview = false
+    }
+
+    private fun cancelShared() {
+        clearShared()
+        if (email.isBlank()) showLogin() else showMeetings()
+    }
+
+    private fun receiveShare(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND && intent?.action != Intent.ACTION_SEND_MULTIPLE) return
+        if (uploadingShared) { toast("Már folyamatban van egy feltöltés."); return }
+        // Preserve the launch intent identity for Android lifecycle observers.
+        // onCreate restores only the saved pending URI on recreation, never replays an upload.
+        try {
+            val incoming = requireNotNull(intent)
+            val uri = SharedAudioHandler.uriFrom(incoming)
+            inspectShared(uri, incoming.type ?: "audio/*")
+        } catch (e: Exception) {
+            clearShared()
+            if (email.isBlank()) showLogin() else showMeetings()
+            alert("Megosztás", e.message ?: "Érvénytelen megosztott fájl.")
+        }
+    }
+
+    private fun inspectShared(uri: Uri, mime: String) {
+        clearShared()
+        sharedUri = uri
+        sharedMime = mime
+        val generation = sharedGeneration
+        if (email.isBlank()) showLogin()
+        else screen("Megosztott hangfájl", "Fájl ellenőrzése…", false)
+        io({ SharedAudioHandler.inspect(this, uri, mime) }, { error ->
+            if (generation == sharedGeneration) {
+                cancelShared()
+                alert("Hangfájl", if (error is SecurityException) "Nincs olvasási jogosultság. Oszd meg újra a fájlt."
+                    else error.message ?: "A megosztott fájl nem olvasható.")
+            }
+        }) { audio ->
+            if (generation == sharedGeneration) {
+                sharedAudio = audio
+                if (email.isNotBlank()) showSharedPreview()
+            }
+        }
+    }
+
+    private fun showSharedPreview() {
+        val audio = sharedAudio ?: return
+        sharedPreview = true
+        val content = screen("Megosztott hangfájl", "A feltöltés csak a jóváhagyásod után indul.", false)
+        val form = card(content)
+        addLabel(form, "Fájl: ${audio.name}", 16f, true)
+        addLabel(form, "Méret: ${audio.size} bájt (${String.format(java.util.Locale.ROOT, "%.2f", audio.size / 1048576.0)} MiB)")
+        addLabel(form, "Típus: ${audio.mime}")
+        val title = field(form, "Megbeszélés címe", audio.name.substringBeforeLast('.').take(150))
+        val date = field(form, "Kezdés (ISO 8601)", OffsetDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
+        val diarize = CheckBox(this).apply { text = "Beszélők elkülönítése (pyannote)"; isChecked = true }
+        val summarize = CheckBox(this).apply { text = "Magyar összesítő (Qwen)"; isChecked = true }
+        form.addView(diarize); form.addView(summarize)
+        lateinit var upload: Button
+        lateinit var cancel: Button
+        upload = action(form, "Feltöltés jóváhagyása") {
+            if (uploadingShared) return@action
+            val name = title.text.toString().trim()
+            val started = date.text.toString().trim()
+            if (name.isBlank() || name.length > 150) { alert("Cím", "Adj meg 1–150 karakteres címet."); return@action }
+            if (runCatching { OffsetDateTime.parse(started) }.isFailure) { alert("Kezdés", "Érvényes ISO 8601 időpont szükséges."); return@action }
+            val fields = mapOf("title" to name, "startedAt" to started,
+                "diarize" to diarize.isChecked.toString(), "summarize" to summarize.isChecked.toString())
+            uploadingShared = true
+            upload.isEnabled = false; cancel.isEnabled = false
+            io({ uploadMeetingAudio(audio.uri, audio.name, audio.mime, fields) }, { error ->
+                uploadingShared = false
+                if (error is ApiException && error.code == 401) {
+                    client.clearSession(); email = ""; showLogin()
+                } else {
+                    upload.isEnabled = true; cancel.isEnabled = true
+                    alert("Feltöltési hiba", if (error is SecurityException) "A fájl jogosultsága lejárt. Oszd meg újra."
+                        else error.message ?: "A feltöltés sikertelen; ellenőrizd a Megbeszéléseket újrapróbálás előtt.")
+                }
+            }) { id ->
+                uploadingShared = false
+                clearShared()
+                toast("Feladat létrehozva"); showJob(id)
+            }
+        }
+        cancel = action(form, "Mégse") { cancelShared() }
+    }
+
+    private fun uploadMeetingAudio(uri: Uri, name: String, mime: String, fields: Map<String, String>): String {
+        val response = client.upload("/meetings", name, mime, fields) {
+            SharedAudioHandler.open(contentResolver, uri)
+        }.obj()
+        return response.optString("id", "").takeIf { it.isNotBlank() }
+            ?: error("A szerver nem adott feladatazonosítót.")
+    }
+
     private fun showUpload() {
         val content = screen("Új megbeszélés", "Hangfeltöltés, Whisper, beszélőszétválasztás és Qwen.")
         val form = card(content)
@@ -359,13 +502,9 @@ class MainActivity : Activity() {
             if (title.text.toString().isBlank()) { alert("Cím", "A cím nem lehet üres."); return@action }
             val fields = mapOf("title" to title.text.toString().trim(), "startedAt" to date.text.toString().trim(),
                 "diarize" to diarize.isChecked.toString(), "summarize" to summarize.isChecked.toString())
-            io({ client.upload("/meetings", fileName(chosen), contentResolver.getType(chosen) ?: "application/octet-stream", fields) {
-                contentResolver.openInputStream(chosen) ?: error("A kiválasztott fájl nem olvasható.")
-            }.obj() }) { response ->
+            io({ uploadMeetingAudio(chosen, fileName(chosen), contentResolver.getType(chosen) ?: "application/octet-stream", fields) }) { id ->
                 selectedAudio = null
-                val id = response.optString("id", "")
-                if (id.isNotBlank()) { toast("Feladat létrehozva"); showJob(id) }
-                else { toast("A szerver nem adott feladatazonosítót"); showMeetings() }
+                toast("Feladat létrehozva"); showJob(id)
             }
         }
         addLabel(content, "A 202 Accepted csak sorba vételt jelent. A telefonról később is lekérdezhető a feladat állapota.", 13f, false, muted)
@@ -475,6 +614,7 @@ class MainActivity : Activity() {
             io({ client.post("/auth/logout") }) {
                 client.clearSession()
                 email = ""
+                clearShared()
                 showLogin()
             }
         }

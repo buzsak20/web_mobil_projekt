@@ -1,0 +1,29 @@
+name: W01 calendar tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, feature/w01-calendar ]
+    paths:
+      - 'GDE_MeetingNotes_OmegaAI/MeetingNotes_HTML5/**'
+      - '.github/workflows/w01-calendar.yml'
+jobs:
+  calendar:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: GDE_MeetingNotes_OmegaAI/MeetingNotes_HTML5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Unit tests
+        run: TZ=Europe/Budapest node --test tests/calendar.test.cjs
+      - name: Install Playwright
+        run: npm install --no-save --no-package-lock playwright
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Browser UI tests (simulated API)
+        run: node tests/calendar.browser.cjs

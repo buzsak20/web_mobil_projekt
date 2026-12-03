@@ -52,7 +52,9 @@
     clipAudio:null, clipUrl:null, voiceConsent:false, autoEnrollTimer:null,
     status: { omega: false, queue: null, device: null }
   };
-  const titles = {dashboard:'Áttekintés', new:'Új megbeszélés', results:'Átiratok és összesítők', people:'Beszélőprofilok', system:'Rendszerállapot'};
+  const titles = {dashboard:'Áttekintés', new:'Új megbeszélés', results:'Átiratok és összesítők', calendar:'Naptár', people:'Beszélőprofilok', system:'Rendszerállapot'};
+
+  let calendar = null;
 
   function toast(message, kind = 'success') {
     const el = document.createElement('div');
@@ -196,6 +198,7 @@
     authMode(mode);
     if (mode==='change') return; // a bejelentkezett felhasználó profilja marad
     state.session = null;
+    calendar?.reset();
     state.currentJob = null; state.currentJobId = null; state.people = []; state.recent = [];
     state.lastSegments = []; state.transcript = ''; state.summary = '';
     $('jobDetail').hidden = true; $('sampleManager').hidden = true;
@@ -214,6 +217,7 @@
     $('stateTenant').textContent = 'Egy központi API-kulcs';
     loadRecent(); renderJobLists();
     refreshMyMeetings();
+    if(state.view==='calendar')calendar?.refresh();
     refreshAll();
     if (state.refreshTimer) clearInterval(state.refreshTimer);
     state.refreshTimer = setInterval(() => { if (state.session) refreshSystem(false); }, 20000);
@@ -300,6 +304,7 @@
     all('[data-nav]').forEach(el => el.classList.toggle('is-active', el.dataset.nav === view));
     $('breadcrumbCurrent').textContent = titles[view];
     $('sidebar').classList.remove('is-open');
+    if (view === 'calendar') calendar?.refresh();
     if (view === 'people') loadPeople();
     if (view === 'system') refreshSystem();
     if (view === 'results' && state.currentJobId) $('lookupJob').value = state.currentJobId;
@@ -1119,6 +1124,7 @@
     window.addEventListener('beforeunload',()=>{stopJobMonitoring();stopRecorderTracks();});
   }
   function start() {
+    calendar = window.MeetingCalendar.mount({element:document.querySelector('[data-view="calendar"]'),api,openJob,isAuthenticated:()=>!!state.session});
     setupListeners();
     $('releaseStamp').textContent='HTML '+RELEASE;
     $('todayDate').textContent = new Intl.DateTimeFormat('hu-HU',{year:'numeric',month:'long',day:'numeric'}).format(new Date());

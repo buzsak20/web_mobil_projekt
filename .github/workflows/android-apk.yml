@@ -1,0 +1,39 @@
+name: Android debug APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, feature/m01-audio-share ]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android SDK 35
+        run: |
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          if [ ! -f "$sdk/platforms/android-35/android.jar" ] || [ ! -d "$sdk/build-tools/35.0.0" ]; then
+            manager=$(find "$sdk/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -1)
+            test -n "$manager"
+            yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null
+            "$manager" --sdk_root="$sdk" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+          test -f "$sdk/platforms/android-35/android.jar"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build debug APK
+        working-directory: GDE_MeetingNotes_OmegaAI/GDE_MeetingNotes_Android_Kotlin
+        run: gradle --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GDE-MeetingNotes-debug-APK
+          path: GDE_MeetingNotes_OmegaAI/GDE_MeetingNotes_Android_Kotlin/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

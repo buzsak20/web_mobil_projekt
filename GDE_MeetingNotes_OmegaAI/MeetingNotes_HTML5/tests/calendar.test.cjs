@@ -1,0 +1,22 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const {parseStart,dayKey,datesFor,move,loadMeetings}=require('../js/calendar.js');
+const id=n=>n.toString(16).padStart(32,'0');
+test('invalid and missing dates rejected',()=>{for(const d of [null,'Nincs megadva','2026-02-30T10:00','2026-13-01T10:00','2026-12-01T24:00','2026-12-01T09:99'])assert.equal(parseStart(d),null);});
+test('timezone and midnight',()=>{assert.equal(dayKey(parseStart('2026-12-31T23:30Z')),'2027-01-01');assert.equal(dayKey(parseStart('2026-12-31T23:30+01:00')),'2026-12-31');assert.equal(dayKey(parseStart('2026-12-31T23:30')),'2026-12-31');});
+test('DST invalid local time',()=>assert.equal(parseStart('2026-03-29T02:30'),null));
+test('leap month and Monday-first grid',()=>{const ds=datesFor(new Date(2028,1,1),'month');assert.equal(ds[0].getDay(),1);assert.equal(ds.at(-1).getDay(),0);assert.ok(ds.some(d=>dayKey(d)==='2028-02-29'));});
+test('weekly and yearly navigation',()=>{assert.equal(dayKey(move(new Date(2026,11,31),'month',1)),'2027-01-01');const ds=datesFor(new Date(2026,11,31),'week');assert.equal(dayKey(ds[0]),'2026-12-28');assert.equal(dayKey(ds[6]),'2027-01-03');});
+test('own list only, six dates, current status, no duplicate, missing and denied records',async()=>{
+ const entries=Array.from({length:9},(_,i)=>({id:id(i+1),title:'Meeting '+(i+1),time:'2000-01-01'}));let calls=[];
+ const api=async p=>{calls.push(p);if(p==='/meetings')return [...entries,entries[0]];const n=parseInt(p.split('/').at(-1),16);
+ if(n===9)throw Object.assign(new Error('Forbidden'),{status:403});
+ if(n===8)throw Object.assign(new Error('Missing'),{status:404});
+ return {id:id(n),title:'Meeting '+n,started_at:n===7?'invalid':`2026-12-0${n}T10:00+01:00`,status:'completed'};};
+ const data=await loadMeetings(api,new AbortController().signal,3);
+ assert.equal(data.meetings.length,6);assert.equal(data.unavailable.length,2);
+ assert.equal(data.meetings[5].status,'completed');assert.equal(dayKey(data.meetings[0].start),'2026-12-01');
+ assert.equal(calls.length,10);assert.ok(!data.meetings.some(x=>x.id===id(9)));
+});
+test('empty list',async()=>assert.deepEqual(await loadMeetings(async()=>[],new AbortController().signal),{meetings:[],unavailable:[],limited:false}));
+test('list failure propagates',async()=>assert.rejects(loadMeetings(async()=>{throw Error('offline');},new AbortController().signal),/offline/));
+test('unauthorized detail aborts result',async()=>assert.rejects(loadMeetings(async p=>{if(p==='/meetings')return [{id:id(1)}];throw Object.assign(Error('unauthorized'),{status:401});},new AbortController().signal),/unauthorized/));

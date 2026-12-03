@@ -7,11 +7,12 @@
   <meta name="description" content="MeetingNotes – helyi AI-alapú hangátiratok, megbeszélés-összesítők és beszélőprofilok.">
   <title>MeetingNotes – Megbeszélések intelligensen</title>
   <link rel="icon" href="./assets/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./css/site.css?v=174rc2single3">
+  <link rel="stylesheet" href="./css/site.css?v=w01">
   <!-- A külön weboldal kizárólag a MeetingNotesAPI-t hívja; nincs benne API-kulcs. -->
   <script src="./js/config.js" defer></script>
   <script src="./js/markdown.js?v=174rc2single3" defer></script>
-  <script src="./js/app.js?v=174rc2single3" defer></script>
+  <script src="./js/calendar.js?v=w01" defer></script>
+  <script src="./js/app.js?v=w01" defer></script>
 </head>
 <body>
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -20,6 +21,7 @@
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 16v4h16v-4"/></symbol>
     <symbol id="i-file" viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM13 2v7h7M8 14h8M8 18h6"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 2v6m10-6v6M3 10h18"/></symbol>
     <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M2 21v-2a5 5 0 0 1 10 0v2m5-15a3 3 0 0 1 0 6m1 4a5 5 0 0 1 4 5"/></symbol>
     <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M7 7h.01M7 17h.01M11 7h7M11 17h7"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
@@ -53,6 +55,7 @@
         <button class="nav-link is-active" data-nav="dashboard"><svg><use href="#i-home"/></svg><span>Áttekintés</span></button>
         <button class="nav-link" data-nav="new"><svg><use href="#i-mic"/></svg><span>Új megbeszélés</span></button>
         <button class="nav-link" data-nav="results"><svg><use href="#i-file"/></svg><span>Átiratok és összesítők</span></button>
+        <button class="nav-link" data-nav="calendar"><svg><use href="#i-calendar"/></svg><span>Naptár</span></button>
         <button class="nav-link" data-nav="people"><svg><use href="#i-users"/></svg><span>Beszélőprofilok</span></button>
         <button class="nav-link" data-nav="system"><svg><use href="#i-server"/></svg><span>Rendszerállapot</span></button>
       </nav>
@@ -105,6 +108,23 @@
           </div>
         </section>
 
+        <section class="view" data-view="calendar" aria-labelledby="calendarTitle">
+          <div class="page-heading"><span class="eyebrow">MEGBESZÉLÉSEK</span><h1 id="calendarTitle">Naptár</h1><p>Saját megbeszéléseid a tényleges kezdési időpont szerint.</p></div>
+          <div class="panel padded">
+            <div class="calendar-toolbar">
+              <button type="button" class="btn btn-subtle" id="calendarPrev" aria-label="Előző időszak">‹</button>
+              <h2 id="calendarPeriod" aria-live="polite"></h2>
+              <button type="button" class="btn btn-subtle" id="calendarNext" aria-label="Következő időszak">›</button>
+              <button type="button" class="btn btn-subtle" id="calendarToday">Ma</button>
+              <button type="button" class="btn btn-subtle" id="calendarMonth" aria-pressed="true">Havi</button>
+              <button type="button" class="btn btn-subtle" id="calendarWeek" aria-pressed="false">Heti</button>
+              <button type="button" class="btn btn-soft" id="calendarRefresh">Frissítés</button>
+            </div>
+            <p id="calendarMessage" role="status"></p>
+            <div class="calendar-scroll"><div id="calendarGrid" class="calendar-grid"></div></div>
+          </div>
+          <div class="panel padded calendar-details"><h2 id="calendarSelectedTitle" tabindex="-1"></h2><div id="calendarSelected"></div><div id="calendarUnavailable"></div></div>
+        </section>
         <section class="view" data-view="people" aria-labelledby="peopleTitle"><div class="page-heading"><span class="eyebrow">BESZÉLŐK ÉS HANGPROFILOK</span><h1 id="peopleTitle">Beszélőprofilok</h1><p>Név, munkahely, munkakör és akár 20 hangminta személyenként, a bejelentkezett felhasználó saját SQLite-adatbázisában.</p></div><div class="release-stamp" id="releaseStamp" aria-label="Frontend verzió"></div><div class="two-column people-grid"><div class="panel padded"><h2>Új személy hozzáadása</h2><form id="personForm"><label class="field">Teljes név *<input id="personName" required maxlength="200" placeholder="Például: Kovács Anna"></label><label class="field">Munkahely / szervezet<input id="personOrg" maxlength="250" placeholder="Például: Városi Önkormányzat"></label><label class="field">Munkakör / pozíció<input id="personPosition" maxlength="250" placeholder="Például: irodavezető"></label><label class="field">Választott tisztség (opcionális)<input id="personElected" maxlength="250" placeholder="Például: képviselő"></label><button class="btn btn-primary btn-full" type="submit"><svg><use href="#i-plus"/></svg> Személy mentése</button></form><div class="hint"><svg><use href="#i-lock"/></svg><span>A hangprofilok biometrikus adatok: csak megfelelő jogalap és dokumentált, kifejezett hozzájárulás mellett rögzíthetők.</span></div></div><div class="panel padded"><div class="section-head inset"><div><h2>Nyilvántartott személyek</h2><p id="peopleCountText">0 személy</p></div><button id="reloadPeople" class="icon-btn" aria-label="Lista frissítése"><svg><use href="#i-refresh"/></svg></button></div><div class="person-list" id="peopleList"><div class="empty compact">Nincs még rögzített személy.</div></div></div></div>
           <div class="panel padded sample-manager" id="sampleManager" hidden><div class="section-head inset"><div><span class="eyebrow">HANGPROFIL BETANÍTÁSA</span><h2 id="selectedPersonName">Kiválasztott személy</h2><p id="selectedPersonInfo">—</p></div><button class="btn btn-subtle" id="closeSampleManager">Bezárás</button></div><div class="sample-progress-top"><div><b id="sampleCountLabel">0 / 20 hangminta</b><small>Javasolt: több különböző tiszta, 3–90 másodperces minta.</small></div><div class="small-progress"><span id="sampleCountBar" style="width:0%"></span></div></div><div class="two-column sample-grid"><div><h3>Új hangminta</h3><label class="field">Hangfájl kiválasztása<input id="sampleFile" type="file" accept="audio/*,.mp3,.wav,.webm,.m4a,.ogg,.flac"></label><div class="record-inline"><button id="sampleRecordStart" class="btn btn-subtle"><svg><use href="#i-mic"/></svg> Hangminta felvétele</button><button id="sampleRecordStop" class="btn btn-subtle" disabled><svg><use href="#i-stop"/></svg> Leállítás</button><span id="sampleRecordTimer" class="mono">00:00</span></div><audio id="samplePreview" controls hidden></audio><label class="field">A hozzájárulás dokumentálása<textarea id="consentNote" rows="2" maxlength="500" placeholder="Például: A személy 2026.11.09-én kifejezetten hozzájárult hangprofilja rögzítéséhez."></textarea></label><label class="checkline"><input id="consentConfirmed" type="checkbox"><span>Igazolom a hangminta kezeléséhez adott kifejezett hozzájárulást.</span></label><button class="btn btn-primary" id="enrollBtn"><svg><use href="#i-plus"/></svg> Hangminta feldolgozása</button><div class="enroll-feedback" id="enrollFeedback" hidden></div></div><div><h3>Mentett hangminták</h3><div class="sample-list" id="sampleList"><div class="empty compact">Nincs még feltöltött hangminta.</div></div></div></div></div>
         </section>
